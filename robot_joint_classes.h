@@ -10,16 +10,8 @@
 
 #pragma once
 
-#include <iostream>
-#include <string>
-#include <memory>
-#include <array>
-#include <mutex>
-#include <cmath>
+
 using namespace std;
-
-
-#pragma once
 
 #include <iostream>
 #include <map>
@@ -63,8 +55,10 @@ public:
     Matrix3x3 rpyToRotationMatrix(double roll, double pitch, double yaw);
     void updateLocalTransform();
     void printMatrix(const Matrix4x4& M);
-    void setJointPose(std::shared_ptr<Joint<double>>& joint, double x, double y, double z, double roll, double pitch, double yaw);
+    void setJointPose(double x, double y, double z, double roll, double pitch, double yaw);
+    Vector3 positionWorld() const;
 };
+
 
 template<typename T>
 Joint<T>::Joint(T pos, std::string name) : Jpos(pos), Jname(name), next(nullptr) {}
@@ -145,15 +139,23 @@ void Joint<T>::printMatrix(const Matrix4x4& M) {
 }
 
 template<typename T>
-void Joint<T>::setJointPose(std::shared_ptr<Joint<double>>& joint, double x, double y, double z, double roll, double pitch, double yaw) {
-    joint->x = x;
-    joint->y = y;
-    joint->z = z;
-    joint->roll = roll;
-    joint->pitch = pitch;
-    joint->yaw = yaw;
-    joint->updateLocalTransform();
+void Joint<T>::setJointPose(double x_, double y_, double z_, double roll_, double pitch_, double yaw_) {
+    x = x_;
+    y = y_;
+    z = z_;
+    roll = roll_;
+    pitch = pitch_;
+    yaw = yaw_;
+    updateLocalTransform();
 }
+
+template<typename T>
+Vector3 Joint<T>::positionWorld() const {
+    return { WorldHmat[0][3], WorldHmat[1][3], WorldHmat[2][3] };
+}
+
+
+
 
 /// @brief A thread-safe Robot class that manages a chain of joints using shared pointers.
 template<typename T>
@@ -170,9 +172,10 @@ public:
     void PrintAllTransforms() const;
     void transformThread(Robot<double>& robot);
     void printThread(Robot<double>& robot);
+
+
     Joint<T>* getBaseUnsafe() const;
 };
-
 template<typename T>
 void Robot<T>::setBase(std::shared_ptr<Joint<T>> root) {
     std::lock_guard<std::mutex> lock(robot_mutex);
@@ -189,11 +192,15 @@ void Robot<T>::updateAllTransfroms() {
     std::lock_guard<std::mutex> lock(robot_mutex);
     if (!base) return;
 
+    // Ensure local transform is current
+    base->updateLocalTransform();
     base->WorldHmat = base->Jhmat;
-    auto current = base->next;
+
     auto parent = base;
+    auto current = base->next;
 
     while (current) {
+        current->updateLocalTransform();
         current->WorldHmat = parent->TransformMat(parent->WorldHmat, current->Jhmat);
         parent = current;
         current = current->next;

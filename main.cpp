@@ -9,13 +9,13 @@
 #include <thread>
 #include <math.h>
 
+#include "chrono"
+
 #include "robot_joint_classes.h"
 
-using namespace std;
-// Optional: helper to sleep like a sim timestep
 static void sleep_dt(double dt_sec) {
     using namespace std::chrono;
-    std::this_thread::sleep_for(duration_cast<milliseconds>(duration<double>(dt_sec)));
+    std::this_thread::sleep_for(duration<double>(dt_sec));
 }
 
 // Create a templet NOde Class
@@ -126,13 +126,13 @@ int main() {
     joint5->next = joint6;
 
     // Set pose for each joint using helper
-    base->setJointPose(base,   0, 0, 0, 0, 0, 0);
-    joint1->setJointPose(joint1, 1, 0, 0, 0, 0, 0);
-    joint2->setJointPose(joint2, 1, 0, 0, 0, 0, 0);
-    joint3->setJointPose(joint3, 1, 0, 0, 0, 0, 0);
-    joint4->setJointPose(joint4, 1, 0, 0, 0, 0, 0);
-    joint5->setJointPose(joint5, 1, 0, 0, 0, 0, 0);
-    joint6->setJointPose(joint6, 1, 0, 0, 0, 0, 0);
+    joint1->setJointPose(1, 0, 0, 0, 0, 0);
+    joint1->setJointPose(1, 0, 0, 0, 0, 0);
+    joint2->setJointPose(1, 0, 0, 0, 0, 0);
+    joint3->setJointPose(1, 0, 0, 0, 0, 0);
+    joint4->setJointPose(1, 0, 0, 0, 0, 0);
+    joint5->setJointPose(1, 0, 0, 0, 0, 0);
+    joint6->setJointPose(1, 0, 0, 0, 0, 0);
 
     // Set base and update
     myRobot.setBase(base);
@@ -147,9 +147,7 @@ int main() {
     t2.join();
 
     std::cout << "Final transform of joint6:\n";
-    joint6->printMatrix(joint6->Jhmat);
-
-
+    joint6->printMatrix(joint6->WorldHmat);
 
 
     // Create a hard-coded linked list:
@@ -241,14 +239,17 @@ int main() {
 
         // Keep the same translation offsets (1,0,0) but update yaw each step
         // Base fixed
-        base->setJointPose(base,   0, 0, 0, 0, 0, 0);
+        base->setJointPose(0, 0, 0, 0, 0, 0);
+        joint1->setJointPose(1, 0, 0, 0, 0, yaw1);
+        joint2->setJointPose(1, 0, 0, 0, 0, yaw2);
+        joint3->setJointPose(1, 0, 0, 0, 0, yaw3);
+        joint4->setJointPose(1, 0, 0, 0, 0, yaw4);
+        joint5->setJointPose(1, 0, 0, 0, 0, yaw5);
+        joint6->setJointPose(1, 0, 0, 0, 0, yaw6);
 
-        joint1->setJointPose(joint1, 1, 0, 0, 0, 0, yaw1);
-        joint2->setJointPose(joint2, 1, 0, 0, 0, 0, yaw2);
-        joint3->setJointPose(joint3, 1, 0, 0, 0, 0, yaw3);
-        joint4->setJointPose(joint4, 1, 0, 0, 0, 0, yaw4);
-        joint5->setJointPose(joint5, 1, 0, 0, 0, 0, yaw5);
-        joint6->setJointPose(joint6, 1, 0, 0, 0, 0, yaw6);
+
+
+
 
         // Forward kinematics propagation
         myRobot.updateAllTransfroms();
@@ -277,8 +278,9 @@ int main() {
     }
 
     std::cout << "\nFinal end-effector WorldHmat:\n";
-    joint6->printMatrix(joint6->WorldHmat);
-
+    //joint6->printMatrix(joint6->WorldHmat);
+    auto p = joint6->positionWorld();
+    std::cout << p[0] << ", " << p[1] << ", " << p[2] << "\n";
 
 
     return 0;
