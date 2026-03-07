@@ -3,39 +3,41 @@
 #include <thread>
 #include <chrono>
 #include <array>
-#include <algorithm>
 #include <vector>
 #include <fstream>
 
 #include "robot_joint_classes.h"
 
 namespace {
+    constexpr std::size_t DOF = 6;
+
     void sleep_dt(double dt_sec) {
         using namespace std::chrono;
         std::this_thread::sleep_for(duration<double>(dt_sec));
     }
 }
 
-using JointVec6 = std::array<double, 6>;
+using JointAngles = std::array<double, DOF>;
+using JointArray  = std::array<std::shared_ptr<Joint<double>>, DOF>;
 
 struct MotionCommand {
-    JointVec6 q{};
+    JointAngles q{};
 };
 
 double lerp(double a, double b, double alpha) {
     return a + alpha * (b - a);
 }
 
-JointVec6 lerpJoints(const JointVec6& q0, const JointVec6& q1, double alpha) {
-    JointVec6 q{};
-    for (std::size_t i = 0; i < q.size(); ++i) {
+JointAngles lerpJoints(const JointAngles& q0, const JointAngles& q1, double alpha) {
+    JointAngles q{};
+    for (std::size_t i = 0; i < DOF; ++i) {
         q[i] = lerp(q0[i], q1[i], alpha);
     }
     return q;
 }
 
-JointVec6 interpolateWaypointSequence(
-        const std::vector<JointVec6>& waypoints,
+JointAngles interpolateWaypointSequence(
+        const std::vector<JointAngles>& waypoints,
         double t,
         double segment_time
 ) {
@@ -65,70 +67,66 @@ JointVec6 interpolateWaypointSequence(
     return lerpJoints(waypoints[seg], waypoints[seg + 1], alpha);
 }
 
-void applyJointCommand(
-        const MotionCommand& cmd,
-        const std::shared_ptr<Joint<double>>& joint1,
-        const std::shared_ptr<Joint<double>>& joint2,
-        const std::shared_ptr<Joint<double>>& joint3,
-        const std::shared_ptr<Joint<double>>& joint4,
-        const std::shared_ptr<Joint<double>>& joint5,
-        const std::shared_ptr<Joint<double>>& joint6
-) {
-    joint1->setJointAngle(cmd.q[0]);
-    joint2->setJointAngle(cmd.q[1]);
-    joint3->setJointAngle(cmd.q[2]);
-    joint4->setJointAngle(cmd.q[3]);
-    joint5->setJointAngle(cmd.q[4]);
-    joint6->setJointAngle(cmd.q[5]);
+void applyJointCommand(const MotionCommand& cmd, const JointArray& joints) {
+    for (std::size_t i = 0; i < DOF; ++i) {
+        joints[i]->setJointAngle(cmd.q[i]);
+    }
+}
+
+void setAllJointAxes(const JointArray& joints) {
+    joints[0]->setJointAxis(JointAxis::Z);
+    joints[1]->setJointAxis(JointAxis::Y);
+    joints[2]->setJointAxis(JointAxis::Y);
+    joints[3]->setJointAxis(JointAxis::X);
+    joints[4]->setJointAxis(JointAxis::Y);
+    joints[5]->setJointAxis(JointAxis::X);
+}
+
+void setAllJointOffsets(const JointArray& joints) {
+    for (std::size_t i = 0; i < DOF; ++i) {
+        joints[i]->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    }
+}
+
+void setAllJointAngles(const JointArray& joints, const JointAngles& q) {
+    for (std::size_t i = 0; i < DOF; ++i) {
+        joints[i]->setJointAngle(q[i]);
+    }
 }
 
 int main() {
     Robot<double> myRobot;
 
-    auto base   = std::make_shared<Joint<double>>(0.0, "Base");
-    auto joint1 = std::make_shared<Joint<double>>(1.0, "Joint1");
-    auto joint2 = std::make_shared<Joint<double>>(2.0, "Joint2");
-    auto joint3 = std::make_shared<Joint<double>>(3.0, "Joint3");
-    auto joint4 = std::make_shared<Joint<double>>(4.0, "Joint4");
-    auto joint5 = std::make_shared<Joint<double>>(5.0, "Joint5");
-    auto joint6 = std::make_shared<Joint<double>>(6.0, "Joint6");
+    auto base = std::make_shared<Joint<double>>(0.0, "Base");
 
-    base->next   = joint1;
-    joint1->next = joint2;
-    joint2->next = joint3;
-    joint3->next = joint4;
-    joint4->next = joint5;
-    joint5->next = joint6;
+    JointArray joints = {
+            std::make_shared<Joint<double>>(1.0, "Joint1"),
+            std::make_shared<Joint<double>>(2.0, "Joint2"),
+            std::make_shared<Joint<double>>(3.0, "Joint3"),
+            std::make_shared<Joint<double>>(4.0, "Joint4"),
+            std::make_shared<Joint<double>>(5.0, "Joint5"),
+            std::make_shared<Joint<double>>(6.0, "Joint6")
+    };
 
-    joint1->parent = base;
-    joint2->parent = joint1;
-    joint3->parent = joint2;
-    joint4->parent = joint3;
-    joint5->parent = joint4;
-    joint6->parent = joint5;
+    // Link chain
+    base->next = joints[0];
+    for (std::size_t i = 0; i < DOF - 1; ++i) {
+        joints[i]->next = joints[i + 1];
+    }
 
+    // Parent links
+    joints[0]->parent = base;
+    for (std::size_t i = 1; i < DOF; ++i) {
+        joints[i]->parent = joints[i - 1];
+    }
+
+    // Base fixed pose
     base->setFixedOffset(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
-    joint1->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    joint2->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    joint3->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    joint4->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    joint5->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    joint6->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-
-    joint1->setJointAxis(JointAxis::Z);
-    joint2->setJointAxis(JointAxis::Y);
-    joint3->setJointAxis(JointAxis::Y);
-    joint4->setJointAxis(JointAxis::X);
-    joint5->setJointAxis(JointAxis::Y);
-    joint6->setJointAxis(JointAxis::X);
-
-    joint1->setJointAngle(0.0);
-    joint2->setJointAngle(0.0);
-    joint3->setJointAngle(0.0);
-    joint4->setJointAngle(0.0);
-    joint5->setJointAngle(0.0);
-    joint6->setJointAngle(0.0);
+    // Joint setup
+    setAllJointOffsets(joints);
+    setAllJointAxes(joints);
+    setAllJointAngles(joints, {0.0, 0.0, 0.0, 0.0, 0.0, 0.0});
 
     myRobot.setBase(base);
 
@@ -136,7 +134,7 @@ int main() {
     const double segment_time = 2.0;
     const bool realtime = true;
 
-    const std::vector<JointVec6> waypoints = {
+    const std::vector<JointAngles> waypoints = {
             { 0.0,  0.0,  0.0,  0.0,  0.0,  0.0},
             { 0.5, -0.4,  0.3,  0.2, -0.25, 0.15},
             { 0.2,  0.3, -0.2,  0.4,  0.1, -0.2},
@@ -161,11 +159,11 @@ int main() {
         MotionCommand cmd;
         cmd.q = interpolateWaypointSequence(waypoints, t, segment_time);
 
-        applyJointCommand(cmd, joint1, joint2, joint3, joint4, joint5, joint6);
+        applyJointCommand(cmd, joints);
 
         myRobot.updateAllTransforms();
 
-        auto p = joint6->positionWorld();
+        auto p = joints[DOF - 1]->positionWorld();
 
         log_file << t << ","
                  << cmd.q[0] << ","
@@ -179,15 +177,14 @@ int main() {
                  << p[2] << "\n";
 
         if (step % 25 == 0) {
-            std::cout << "t = " << t
-                      << "   q = ["
-                      << cmd.q[0] << ", "
-                      << cmd.q[1] << ", "
-                      << cmd.q[2] << ", "
-                      << cmd.q[3] << ", "
-                      << cmd.q[4] << ", "
-                      << cmd.q[5] << "]"
-                      << "   EE = ("
+            std::cout << "t = " << t << "   q = [";
+            for (std::size_t i = 0; i < DOF; ++i) {
+                std::cout << cmd.q[i];
+                if (i + 1 < DOF) {
+                    std::cout << ", ";
+                }
+            }
+            std::cout << "]   EE = ("
                       << p[0] << ", "
                       << p[1] << ", "
                       << p[2] << ")\n";
@@ -206,7 +203,7 @@ int main() {
     std::cout << "\nSaved trajectory to robot_trajectory.csv\n";
 
     std::cout << "\nFinal end-effector world transform:\n";
-    joint6->printMatrix(joint6->WorldHmat);
+    joints[DOF - 1]->printMatrix(joints[DOF - 1]->WorldHmat);
 
     std::cout << "\nAll joint world transforms:\n";
     myRobot.printAllTransforms();
