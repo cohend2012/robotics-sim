@@ -51,7 +51,7 @@ build cmake_object_order_depends_target_maptesting: phony || CMakeFiles/maptesti
 
 build CMakeFiles/maptesting.dir/main.cpp.obj: CXX_COMPILER__maptesting_Debug C$:/Users/16024/CLionProjects/maptesting/main.cpp || cmake_object_order_depends_target_maptesting
   DEP_FILE = CMakeFiles\maptesting.dir\main.cpp.obj.d
-  FLAGS = -g -std=gnu++14
+  FLAGS = -g -std=gnu++17
   OBJECT_DIR = CMakeFiles\maptesting.dir
   OBJECT_FILE_DIR = CMakeFiles\maptesting.dir
 

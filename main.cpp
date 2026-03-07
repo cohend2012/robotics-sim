@@ -4,6 +4,8 @@
 #include <chrono>
 #include <array>
 #include <algorithm>
+#include <vector>
+#include <fstream>
 
 #include "robot_joint_classes.h"
 
@@ -32,6 +34,37 @@ JointVec6 lerpJoints(const JointVec6& q0, const JointVec6& q1, double alpha) {
     return q;
 }
 
+JointVec6 interpolateWaypointSequence(
+        const std::vector<JointVec6>& waypoints,
+        double t,
+        double segment_time
+) {
+    if (waypoints.empty()) {
+        return {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    }
+
+    if (waypoints.size() == 1) {
+        return waypoints.front();
+    }
+
+    const std::size_t num_segments = waypoints.size() - 1;
+    const double total_time = static_cast<double>(num_segments) * segment_time;
+
+    if (t <= 0.0) {
+        return waypoints.front();
+    }
+
+    if (t >= total_time) {
+        return waypoints.back();
+    }
+
+    const std::size_t seg = static_cast<std::size_t>(t / segment_time);
+    const double local_t = t - static_cast<double>(seg) * segment_time;
+    const double alpha = local_t / segment_time;
+
+    return lerpJoints(waypoints[seg], waypoints[seg + 1], alpha);
+}
+
 void applyJointCommand(
         const MotionCommand& cmd,
         const std::shared_ptr<Joint<double>>& joint1,
@@ -52,7 +85,6 @@ void applyJointCommand(
 int main() {
     Robot<double> myRobot;
 
-    // Create joints
     auto base   = std::make_shared<Joint<double>>(0.0, "Base");
     auto joint1 = std::make_shared<Joint<double>>(1.0, "Joint1");
     auto joint2 = std::make_shared<Joint<double>>(2.0, "Joint2");
@@ -61,7 +93,6 @@ int main() {
     auto joint5 = std::make_shared<Joint<double>>(5.0, "Joint5");
     auto joint6 = std::make_shared<Joint<double>>(6.0, "Joint6");
 
-    // Link chain
     base->next   = joint1;
     joint1->next = joint2;
     joint2->next = joint3;
@@ -69,7 +100,6 @@ int main() {
     joint4->next = joint5;
     joint5->next = joint6;
 
-    // Optional parent links
     joint1->parent = base;
     joint2->parent = joint1;
     joint3->parent = joint2;
@@ -77,7 +107,6 @@ int main() {
     joint5->parent = joint4;
     joint6->parent = joint5;
 
-    // Fixed link offsets
     base->setFixedOffset(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
     joint1->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
@@ -87,17 +116,13 @@ int main() {
     joint5->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     joint6->setFixedOffset(1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
-    // Joint axes
-    // You can later change these to more realistic axes:
-    // Z, Y, Y, X, Y, X
     joint1->setJointAxis(JointAxis::Z);
-    joint2->setJointAxis(JointAxis::Z);
-    joint3->setJointAxis(JointAxis::Z);
-    joint4->setJointAxis(JointAxis::Z);
-    joint5->setJointAxis(JointAxis::Z);
-    joint6->setJointAxis(JointAxis::Z);
+    joint2->setJointAxis(JointAxis::Y);
+    joint3->setJointAxis(JointAxis::Y);
+    joint4->setJointAxis(JointAxis::X);
+    joint5->setJointAxis(JointAxis::Y);
+    joint6->setJointAxis(JointAxis::X);
 
-    // Initial joint angles
     joint1->setJointAngle(0.0);
     joint2->setJointAngle(0.0);
     joint3->setJointAngle(0.0);
@@ -108,30 +133,53 @@ int main() {
     myRobot.setBase(base);
 
     const double dt = 0.01;
-    const double move_time = 3.0;
+    const double segment_time = 2.0;
     const bool realtime = true;
 
-    const JointVec6 q_start = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-    const JointVec6 q_goal  = {0.5, -0.4, 0.3, 0.2, -0.25, 0.15};
+    const std::vector<JointVec6> waypoints = {
+            { 0.0,  0.0,  0.0,  0.0,  0.0,  0.0},
+            { 0.5, -0.4,  0.3,  0.2, -0.25, 0.15},
+            { 0.2,  0.3, -0.2,  0.4,  0.1, -0.2},
+            {-0.3,  0.2,  0.4, -0.1,  0.2,  0.3}
+    };
+
+    const double total_time =
+            static_cast<double>(waypoints.size() - 1) * segment_time;
+
+    std::ofstream log_file("robot_trajectory.csv");
+    if (!log_file.is_open()) {
+        std::cerr << "Failed to open robot_trajectory.csv for writing\n";
+        return 1;
+    }
+
+    log_file << "time,q1,q2,q3,q4,q5,q6,x,y,z\n";
 
     double t = 0.0;
     int step = 0;
 
-    while (t <= move_time) {
-        double alpha = t / move_time;
-        alpha = std::clamp(alpha, 0.0, 1.0);
-
+    while (t <= total_time) {
         MotionCommand cmd;
-        cmd.q = lerpJoints(q_start, q_goal, alpha);
+        cmd.q = interpolateWaypointSequence(waypoints, t, segment_time);
 
         applyJointCommand(cmd, joint1, joint2, joint3, joint4, joint5, joint6);
 
         myRobot.updateAllTransforms();
 
+        auto p = joint6->positionWorld();
+
+        log_file << t << ","
+                 << cmd.q[0] << ","
+                 << cmd.q[1] << ","
+                 << cmd.q[2] << ","
+                 << cmd.q[3] << ","
+                 << cmd.q[4] << ","
+                 << cmd.q[5] << ","
+                 << p[0] << ","
+                 << p[1] << ","
+                 << p[2] << "\n";
+
         if (step % 25 == 0) {
-            auto p = joint6->positionWorld();
             std::cout << "t = " << t
-                      << "   alpha = " << alpha
                       << "   q = ["
                       << cmd.q[0] << ", "
                       << cmd.q[1] << ", "
@@ -152,6 +200,10 @@ int main() {
             sleep_dt(dt);
         }
     }
+
+    log_file.close();
+
+    std::cout << "\nSaved trajectory to robot_trajectory.csv\n";
 
     std::cout << "\nFinal end-effector world transform:\n";
     joint6->printMatrix(joint6->WorldHmat);
